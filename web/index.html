@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Symulacja ewakuacji podczas pożaru</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Symulacja ewakuacji z budynku podczas pożaru</h1>
+  <span class="subtitle">Model wieloagentowy jednej kondygnacji budynku</span>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="toolbar">
+      <button id="btn-play" class="primary" title="Start / pauza (spacja)">▶ Start</button>
+      <button id="btn-step" title="Jeden krok (→)">Krok ⏭</button>
+      <select id="step-size" title="Długość kroku">
+        <option value="1">0,25 s</option>
+        <option value="4" selected>1 s</option>
+        <option value="20">5 s</option>
+        <option value="40">10 s</option>
+      </select>
+      <button id="btn-reset" title="Reset (R)">↺ Reset</button>
+      <label class="speed">Prędkość
+        <input id="speed" type="range" min="0" max="6" step="1" value="2">
+        <output id="speed-out">×2</output>
+      </label>
+      <label class="toggle" title="Pokaż lub ukryj czujki dymu na planie">
+        <input id="show-detectors" type="checkbox" checked> Czujki dymu
+      </label>
+      <span id="clock" class="clock">t = 0,0 s</span>
+    </div>
+
+    <div class="canvas-wrap" id="canvas-wrap">
+      <div class="plan-area">
+        <div class="plan">
+          <canvas id="view"></canvas>
+          <div id="tooltip" class="tooltip" hidden></div>
+          <div id="banner" class="banner" hidden></div>
+          <div id="pick-hint" class="pick-hint" hidden>Kliknij komórkę, w której ma wybuchnąć pożar (Esc - anuluj)</div>
+        </div>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div id="loading" class="loading" hidden>
+        <div class="spinner"></div>
+        <p id="loading-text">Uruchamianie symulacji…</p>
+        <p class="loading-hint">Przy pierwszym otwarciu strona pobiera środowisko Python (kilkadziesiąt MB),
+          dlatego start może potrwać do minuty. Kolejne otwarcia są szybsze.</p>
+      </div>
+    </div>
+
+    <div class="panel chart-panel">
+      <h2>Przebieg ewakuacji</h2>
+      <canvas id="chart" height="170"></canvas>
+    </div>
+  </section>
+
+  <aside>
+    <div class="panel">
+      <h2>Statystyki</h2>
+      <div class="stats">
+        <div class="stat"><span class="label">Czas ewakuacji</span><span id="s-evac-time" class="value">-</span></div>
+        <div class="stat good"><span class="label">Ewakuowani (ocaleni)</span><span id="s-evacuated" class="value">0</span></div>
+        <div class="stat bad"><span class="label">Ofiary</span><span id="s-deaths" class="value">0</span></div>
+        <div class="stat"><span class="label">Pozostali w budynku</span><span id="s-remaining" class="value">0</span></div>
+        <div class="stat warn" title="Osoby żywe, którym ogień odciął drogę do wszystkich wyjść"><span class="label">w tym uwięzieni (brak drogi do wyjścia)</span><span id="s-trapped" class="value">0</span></div>
+        <div class="stat"><span class="label">Odsetek przeżycia</span><span id="s-survival" class="value">0%</span></div>
+      </div>
+      <div class="progress"><div id="bar-evac" class="bar evac"></div><div id="bar-dead" class="bar dead"></div><div id="bar-trapped" class="bar trapped"></div></div>
+      <table class="details">
+        <tr><td>Alarm</td><td id="s-alarm">nie</td></tr>
+        <tr><td>Powierzchnia pożaru</td><td id="s-fire">0 m²</td></tr>
+        <tr><td>Oczekujący / w ruchu</td><td id="s-wait-move">0 / 0</td></tr>
+        <tr><td>Aktywne pary pomocy</td><td id="s-pairs">0</td></tr>
+        <tr><td>Udzielone pomoce / porzucenia</td><td id="s-help">0 / 0</td></tr>
+        <tr><td>Średni czas wyjścia</td><td id="s-mean">-</td></tr>
+      </table>
+      <table class="groups" id="groups">
+        <thead><tr><th>Grupa</th><th>Liczba</th><th>Ewak.</th><th>Ofiary</th><th>Uwięz.</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <h2>Scenariusz</h2>
+      <label class="field">Scenariusz
+        <select id="scenario"></select>
+      </label>
+      <div class="field">Miejsce powstania pożaru
+        <div class="origin-row">
+          <span id="origin-text" class="origin-text">losowe</span>
+          <button id="btn-pick" title="Kliknij, a potem wskaż komórkę na planie">Wskaż na planie</button>
+          <button id="btn-random-origin" title="Losowe pomieszczenie">Losowe</button>
+        </div>
+      </div>
+      <div class="grid2">
+        <label class="field">Dorośli<input id="n_adults" type="number" min="0" max="100" step="1"></label>
+        <label class="field">Dzieci<input id="n_children" type="number" min="0" max="100" step="1"></label>
+        <label class="field">Osoby starsze<input id="n_elderly" type="number" min="0" max="100" step="1"></label>
+        <label class="field">Os. z niepełnospr.<input id="n_disabled" type="number" min="0" max="100" step="1"></label>
+      </div>
+      <label class="field">Skłonność do pomocy: <output id="help-out">50%</output>
+        <input id="helping_propensity" type="range" min="0" max="1" step="0.05">
+      </label>
+      <button id="btn-apply" class="wide">Zastosuj i zresetuj</button>
+      <p class="hint">Skróty: <kbd>Spacja</kbd> start/pauza, <kbd>→</kbd> krok, <kbd>R</kbd> reset.<br>
+        Najedź na osobę na planie, aby zobaczyć jej stan.</p>
+      <p id="error" class="error" hidden></p>
+    </div>
+  </aside>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
